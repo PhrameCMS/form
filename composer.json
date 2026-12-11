@@ -11,6 +11,7 @@
     "require-dev": {
         "friendsofphp/php-cs-fixer": "^3.95",
         "infection/infection": "^0.35.12",
+        "phramecms/theme": "^0.3 || dev-main",
         "phpstan/phpstan": "^2.1",
         "phpunit/phpunit": "^13.0",
         "spaze/phpstan-disallowed-calls": "^4.15"

@@ -1,0 +1,431 @@
+{% for field in fields %}
+    {% set has_item_template = field.widget_item_template is defined and field.widget_item_template is not null %}
+    {% if field.input_type == 'hidden' and not field.multiple and field.widget_template is null and not has_item_template %}
+        <input
+            id="{{ field.input_id }}"
+            type="hidden"
+            name="{{ field.input_name }}"
+            value="{{ field.value }}"
+        >
+        {% for error in field.errors %}
+            <div class="phrame-form-error" role="alert">{{ error }}</div>
+        {% endfor %}
+    {% else %}
+        <div class="phrame-form-field" data-field-name="{{ field.name }}" data-field-type="{{ field.field_type }}">
+            {% if field.widget_template is not null and not (field.multiple and has_item_template) %}
+                {% include field.widget_template with { field: field } only %}
+            {% elseif field.multiple %}
+                <label class="phrame-form-label" for="{{ field.input_id }}_0">
+                    {{ field.label }}
+                    {% if field.required %}<span class="phrame-form-required" aria-hidden="true">*</span>{% endif %}
+                </label>
+                <div class="phrame-form-repeater" data-repeater{% if field.cardinality > 1 %} data-repeater-max="{{ field.cardinality }}"{% endif %}>
+                    <div data-repeater-list>
+                        {% for item_value in field.values %}
+                            {% set item_aria_label = field.label ~ ' item ' ~ loop.index %}
+                            <div class="phrame-form-repeater-row" data-repeater-row>
+                                {% if has_item_template %}
+                                    {% include field.widget_item_template with {
+                                        field: field,
+                                        item_value: item_value,
+                                        input_name: field.item_input_name,
+                                        input_id: loop.first ? field.input_id ~ '_0' : null,
+                                        aria_label: loop.first ? null : item_aria_label,
+                                        is_template: false,
+                                        index: loop.index0,
+                                    } only %}
+                                {% elseif field.enum_options is not empty %}
+                                    <select
+                                        class="phrame-form-select"
+                                        {% if loop.first %}id="{{ field.input_id }}_0"{% else %}aria-label="{{ item_aria_label }}"{% endif %}
+                                        name="{{ field.item_input_name }}"
+                                    >
+                                        <option value="">— Select —</option>
+                                        {% for option in field.enum_options %}
+                                            <option value="{{ option }}"{% if item_value == option %} selected{% endif %}>{{ option|form_enum_label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                {% elseif field.field_type == 'entity_reference' and field.reference_mode == 'select' %}
+                                    <select
+                                        class="phrame-form-select"
+                                        {% if loop.first %}id="{{ field.input_id }}_0"{% else %}aria-label="{{ item_aria_label }}"{% endif %}
+                                        name="{{ field.item_input_name }}"
+                                    >
+                                        <option value="">— Select —</option>
+                                        {% for option in field.reference_options %}
+                                            <option value="{{ option.value }}"{% if item_value == option.value %} selected{% endif %}>{{ option.label }}</option>
+                                        {% endfor %}
+                                    </select>
+                                {% elseif field.input_type == 'json' %}
+                                    <textarea
+                                        class="phrame-form-textarea phrame-form-textarea-mono"
+                                        {% if loop.first %}id="{{ field.input_id }}_0"{% else %}aria-label="{{ item_aria_label }}"{% endif %}
+                                        name="{{ field.item_input_name }}"
+                                        rows="3"
+                                        {% if field.placeholder is defined and field.placeholder is not null %}placeholder="{{ field.placeholder }}"{% endif %}
+                                    >{{ item_value }}</textarea>
+                                {% elseif field.input_type == 'textarea' %}
+                                    <textarea
+                                        class="phrame-form-textarea"
+                                        {% if loop.first %}id="{{ field.input_id }}_0"{% else %}aria-label="{{ item_aria_label }}"{% endif %}
+                                        name="{{ field.item_input_name }}"
+                                        rows="3"
+                                        {% if field.placeholder is defined and field.placeholder is not null %}placeholder="{{ field.placeholder }}"{% endif %}
+                                    >{{ item_value }}</textarea>
+                                {% elseif field.input_type == 'checkbox' %}
+                                    <select
+                                        class="phrame-form-select"
+                                        {% if loop.first %}id="{{ field.input_id }}_0"{% else %}aria-label="{{ item_aria_label }}"{% endif %}
+                                        name="{{ field.item_input_name }}"
+                                    >
+                                        <option value="">— Select —</option>
+                                        <option value="1"{% if item_value == '1' or item_value == 'true' %} selected{% endif %}>True</option>
+                                        <option value="0"{% if item_value == '0' or item_value == 'false' %} selected{% endif %}>False</option>
+                                    </select>
+                                {% elseif field.field_type == 'color' and not (field.has_custom_widget is defined and field.has_custom_widget) %}
+                                    {% set item_color_picker_value = item_value matches '/\\A#[0-9a-fA-F]{6}\\z/' ? item_value|lower : '#000000' %}
+                                    <div class="phrame-form-color phrame-form-color-multi" data-color-field="multi">
+                                        <input
+                                            class="phrame-form-color-input"
+                                            type="color"
+                                            value="{{ item_color_picker_value }}"
+                                            aria-label="{{ item_aria_label }} color picker"
+                                            data-color-picker
+                                            hidden
+                                        >
+                                        <input
+                                            class="phrame-form-input phrame-form-color-hex"
+                                            {% if loop.first %}id="{{ field.input_id }}_0"{% else %}aria-label="{{ item_aria_label }}"{% endif %}
+                                            type="text"
+                                            name="{{ field.item_input_name }}"
+                                            value="{{ item_value }}"
+                                            placeholder="{{ field.placeholder is defined and field.placeholder is not null ? field.placeholder : '#rrggbb' }}"
+                                            maxlength="7"
+                                            {% if field.pattern is not null %}pattern="{{ field.pattern }}"{% endif %}
+                                            data-color-hex
+                                        >
+                                    </div>
+                                {% else %}
+                                    <input
+                                        class="phrame-form-input"
+                                        {% if loop.first %}id="{{ field.input_id }}_0"{% else %}aria-label="{{ item_aria_label }}"{% endif %}
+                                        type="{{ field.input_type }}"
+                                        name="{{ field.item_input_name }}"
+                                        value="{{ field.input_type == 'password' ? '' : item_value }}"
+                                        {% if field.field_type == 'integer' or field.field_type == 'datetime' or (field.input_type == 'number' and field.schema_type == 'integer') %}step="1"{% elseif field.field_type == 'float' or (field.input_type == 'number' and field.schema_type == 'number') %}step="any"{% endif %}
+                                        {% if field.min is not null %}min="{{ field.min }}"{% endif %}
+                                        {% if field.max is not null %}max="{{ field.max }}"{% endif %}
+                                        {% if field.min_length is defined and field.min_length is not null and field.input_type in ['text', 'url', 'email', 'search', 'tel', 'password'] %}minlength="{{ field.min_length }}"{% endif %}
+                                        {% if field.max_length is defined and field.max_length is not null and field.input_type in ['text', 'url', 'email', 'search', 'tel', 'password'] %}maxlength="{{ field.max_length }}"{% endif %}
+                                        {% if field.pattern is not null and field.input_type == 'text' %}pattern="{{ field.pattern }}"{% endif %}
+                                        {% if field.placeholder is defined and field.placeholder is not null %}placeholder="{{ field.placeholder }}"{% elseif field.field_type == 'entity_reference' %}placeholder="Entity ID (e.g. ent_...)"{% elseif field.field_type == 'url' %}placeholder="https://example.com"{% elseif field.field_type == 'email' %}placeholder="name@example.com"{% endif %}
+                                        {% if field.autocomplete is defined and field.autocomplete is not null %}autocomplete="{{ field.autocomplete }}"{% endif %}
+                                        {% if field.field_type == 'entity_reference' and field.reference_mode == 'datalist' and field.reference_options is not empty %}list="{{ field.input_id }}_options"{% endif %}
+                                    >
+                                {% endif %}
+                                <button
+                                    type="button"
+                                    class="phrame-form-btn phrame-form-btn-secondary"
+                                    data-repeater-remove
+                                    aria-label="Remove {{ item_aria_label }}"
+                                >Remove</button>
+                            </div>
+                        {% endfor %}
+                    </div>
+                    <template data-repeater-template>
+                        <div class="phrame-form-repeater-row" data-repeater-row>
+                            {% if has_item_template %}
+                                {% include field.widget_item_template with {
+                                    field: field,
+                                    item_value: '',
+                                    input_name: field.item_input_name,
+                                    input_id: null,
+                                    aria_label: field.label ~ ' item',
+                                    is_template: true,
+                                    index: null,
+                                } only %}
+                            {% elseif field.enum_options is not empty %}
+                                <select class="phrame-form-select" name="{{ field.item_input_name }}" aria-label="{{ field.label }} item">
+                                    <option value="">— Select —</option>
+                                    {% for option in field.enum_options %}
+                                        <option value="{{ option }}">{{ option|form_enum_label }}</option>
+                                    {% endfor %}
+                                </select>
+                            {% elseif field.field_type == 'entity_reference' and field.reference_mode == 'select' %}
+                                <select class="phrame-form-select" name="{{ field.item_input_name }}" aria-label="{{ field.label }} item">
+                                    <option value="">— Select —</option>
+                                    {% for option in field.reference_options %}
+                                        <option value="{{ option.value }}">{{ option.label }}</option>
+                                    {% endfor %}
+                                </select>
+                            {% elseif field.input_type == 'json' %}
+                                <textarea
+                                    class="phrame-form-textarea phrame-form-textarea-mono"
+                                    name="{{ field.item_input_name }}"
+                                    aria-label="{{ field.label }} item"
+                                    rows="3"
+                                    {% if field.placeholder is defined and field.placeholder is not null %}placeholder="{{ field.placeholder }}"{% endif %}
+                                ></textarea>
+                            {% elseif field.input_type == 'textarea' %}
+                                <textarea
+                                    class="phrame-form-textarea"
+                                    name="{{ field.item_input_name }}"
+                                    aria-label="{{ field.label }} item"
+                                    rows="3"
+                                    {% if field.placeholder is defined and field.placeholder is not null %}placeholder="{{ field.placeholder }}"{% endif %}
+                                ></textarea>
+                            {% elseif field.input_type == 'checkbox' %}
+                                <select class="phrame-form-select" name="{{ field.item_input_name }}" aria-label="{{ field.label }} item">
+                                    <option value="">— Select —</option>
+                                    <option value="1">True</option>
+                                    <option value="0">False</option>
+                                </select>
+                            {% elseif field.field_type == 'color' and not (field.has_custom_widget is defined and field.has_custom_widget) %}
+                                <div class="phrame-form-color phrame-form-color-multi" data-color-field="multi">
+                                    <input
+                                        class="phrame-form-color-input"
+                                        type="color"
+                                        value="#000000"
+                                        aria-label="{{ field.label }} item color picker"
+                                        data-color-picker
+                                        hidden
+                                    >
+                                    <input
+                                        class="phrame-form-input phrame-form-color-hex"
+                                        type="text"
+                                        name="{{ field.item_input_name }}"
+                                        value=""
+                                        placeholder="{{ field.placeholder is defined and field.placeholder is not null ? field.placeholder : '#rrggbb' }}"
+                                        maxlength="7"
+                                        aria-label="{{ field.label }} item"
+                                        {% if field.pattern is not null %}pattern="{{ field.pattern }}"{% endif %}
+                                        data-color-hex
+                                    >
+                                </div>
+                            {% else %}
+                                <input
+                                    class="phrame-form-input"
+                                    type="{{ field.input_type }}"
+                                    name="{{ field.item_input_name }}"
+                                    value=""
+                                    aria-label="{{ field.label }} item"
+                                    {% if field.field_type == 'integer' or field.field_type == 'datetime' or (field.input_type == 'number' and field.schema_type == 'integer') %}step="1"{% elseif field.field_type == 'float' or (field.input_type == 'number' and field.schema_type == 'number') %}step="any"{% endif %}
+                                    {% if field.min is not null %}min="{{ field.min }}"{% endif %}
+                                    {% if field.max is not null %}max="{{ field.max }}"{% endif %}
+                                    {% if field.min_length is defined and field.min_length is not null and field.input_type in ['text', 'url', 'email', 'search', 'tel', 'password'] %}minlength="{{ field.min_length }}"{% endif %}
+                                    {% if field.max_length is defined and field.max_length is not null and field.input_type in ['text', 'url', 'email', 'search', 'tel', 'password'] %}maxlength="{{ field.max_length }}"{% endif %}
+                                    {% if field.pattern is not null and field.input_type == 'text' %}pattern="{{ field.pattern }}"{% endif %}
+                                    {% if field.placeholder is defined and field.placeholder is not null %}placeholder="{{ field.placeholder }}"{% elseif field.field_type == 'entity_reference' %}placeholder="Entity ID (e.g. ent_...)"{% elseif field.field_type == 'url' %}placeholder="https://example.com"{% elseif field.field_type == 'email' %}placeholder="name@example.com"{% endif %}
+                                    {% if field.autocomplete is defined and field.autocomplete is not null %}autocomplete="{{ field.autocomplete }}"{% endif %}
+                                    {% if field.field_type == 'entity_reference' and field.reference_mode == 'datalist' and field.reference_options is not empty %}list="{{ field.input_id }}_options"{% endif %}
+                                >
+                            {% endif %}
+                            <button
+                                type="button"
+                                class="phrame-form-btn phrame-form-btn-secondary"
+                                data-repeater-remove
+                                aria-label="Remove {{ field.label }} item"
+                            >Remove</button>
+                        </div>
+                    </template>
+                    {% set is_plural_label = field.label|trim matches '/s\\z/i' and not (field.label|trim matches '/(?:ss|us|is)\\z/i') %}
+                    <button
+                        type="button"
+                        class="phrame-form-btn phrame-form-btn-secondary"
+                        data-repeater-add
+                        aria-label="{{ is_plural_label ? 'Add item (' ~ field.label ~ ')' : 'Add ' ~ field.label }}"
+                    >{{ is_plural_label ? '+ Add item' : '+ Add ' ~ field.label }}</button>
+                </div>
+                {% if field.field_type == 'entity_reference' and field.reference_mode == 'datalist' and field.reference_options is not empty %}
+                    <datalist id="{{ field.input_id }}_options">
+                        {% for option in field.reference_options %}
+                            <option value="{{ option.value }}">{{ option.label }}</option>
+                        {% endfor %}
+                    </datalist>
+                {% endif %}
+            {% elseif field.input_type == 'checkbox' and not has_item_template %}
+                <input type="hidden" name="{{ field.input_name }}" value="0">
+                <label class="phrame-form-checkbox" for="{{ field.input_id }}">
+                    <input
+                        id="{{ field.input_id }}"
+                        type="checkbox"
+                        name="{{ field.input_name }}"
+                        value="1"
+                        {% if field.checked %}checked{% endif %}
+                    >
+                    <span>
+                        {{ field.label }}
+                        {% if field.required %}<span class="phrame-form-required" aria-hidden="true">*</span>{% endif %}
+                    </span>
+                </label>
+            {% else %}
+                <label class="phrame-form-label" for="{{ field.input_id }}">
+                    {{ field.label }}
+                    {% if field.required %}<span class="phrame-form-required" aria-hidden="true">*</span>{% endif %}
+                </label>
+
+                {% if has_item_template %}
+                    {% include field.widget_item_template with {
+                        field: field,
+                        item_value: field.value,
+                        input_name: field.input_name,
+                        input_id: field.input_id,
+                        aria_label: null,
+                        is_template: false,
+                        index: null,
+                    } only %}
+                {% elseif field.enum_options is not empty %}
+                    <select
+                        class="phrame-form-select"
+                        id="{{ field.input_id }}"
+                        name="{{ field.input_name }}"
+                        {% if field.required %}required{% endif %}
+                        {% if field.autocomplete is defined and field.autocomplete is not null %}autocomplete="{{ field.autocomplete }}"{% endif %}
+                    >
+                        <option value="">— Select —</option>
+                        {% for option in field.enum_options %}
+                            <option value="{{ option }}"{% if field.value == option %} selected{% endif %}>{{ option|form_enum_label }}</option>
+                        {% endfor %}
+                    </select>
+                {% elseif field.field_type == 'entity_reference' and field.reference_mode == 'select' %}
+                    <select
+                        class="phrame-form-select"
+                        id="{{ field.input_id }}"
+                        name="{{ field.input_name }}"
+                        {% if field.required %}required{% endif %}
+                    >
+                        {% if not field.required or field.value|trim == '' %}
+                            <option value="">— Select —</option>
+                        {% endif %}
+                        {% for option in field.reference_options %}
+                            <option value="{{ option.value }}"{% if field.value == option.value %} selected{% endif %}>{{ option.label }}</option>
+                        {% endfor %}
+                    </select>
+                {% elseif field.input_type == 'textarea' %}
+                    <textarea
+                        class="phrame-form-textarea"
+                        id="{{ field.input_id }}"
+                        name="{{ field.input_name }}"
+                        rows="6"
+                        {% if field.required %}required{% endif %}
+                        {% if field.min_length is defined and field.min_length is not null %}minlength="{{ field.min_length }}"{% endif %}
+                        {% if field.max_length is defined and field.max_length is not null %}maxlength="{{ field.max_length }}"{% endif %}
+                        {% if field.placeholder is defined and field.placeholder is not null %}placeholder="{{ field.placeholder }}"{% endif %}
+                        {% if field.autocomplete is defined and field.autocomplete is not null %}autocomplete="{{ field.autocomplete }}"{% endif %}
+                    >{{ field.value }}</textarea>
+                {% elseif field.input_type == 'json' %}
+                    <textarea
+                        class="phrame-form-textarea phrame-form-textarea-mono"
+                        id="{{ field.input_id }}"
+                        name="{{ field.input_name }}"
+                        rows="6"
+                        placeholder='{{ field.placeholder is defined and field.placeholder is not null ? field.placeholder : '{"key": "value"}' }}'
+                        {% if field.required %}required{% endif %}
+                    >{{ field.value }}</textarea>
+                {% elseif field.field_type == 'color' and not (field.has_custom_widget is defined and field.has_custom_widget) %}
+                    {% set color_picker_value = field.value matches '/\\A#[0-9a-fA-F]{6}\\z/' ? field.value|lower : '#000000' %}
+                    {% if field.required %}
+                        <div class="phrame-form-color" data-color-field="required">
+                            <input
+                                class="phrame-form-color-input"
+                                id="{{ field.input_id }}"
+                                type="color"
+                                name="{{ field.input_name }}"
+                                value="{{ color_picker_value }}"
+                                required
+                                data-color-picker
+                            >
+                            <input
+                                class="phrame-form-input phrame-form-color-hex"
+                                type="text"
+                                value="{{ field.value != '' ? field.value : '#000000' }}"
+                                placeholder="{{ field.placeholder is defined and field.placeholder is not null ? field.placeholder : '#rrggbb' }}"
+                                maxlength="7"
+                                pattern="^#[0-9a-fA-F]{6}$"
+                                aria-label="{{ field.label }} hex value"
+                                required
+                                data-color-hex
+                                hidden
+                                disabled
+                            >
+                        </div>
+                    {% else %}
+                        <div class="phrame-form-color" data-color-field="optional">
+                            <input type="hidden" name="{{ field.input_name }}[enabled]" value="0">
+                            <label class="phrame-form-checkbox phrame-form-color-toggle" for="{{ field.input_id }}_enabled">
+                                <input
+                                    id="{{ field.input_id }}_enabled"
+                                    type="checkbox"
+                                    name="{{ field.input_name }}[enabled]"
+                                    value="1"
+                                    {% if field.color_enabled is defined and field.color_enabled %}checked{% endif %}
+                                    data-color-enabled
+                                >
+                                <span>Set color</span>
+                            </label>
+                            <input
+                                class="phrame-form-color-input"
+                                id="{{ field.input_id }}"
+                                type="color"
+                                name="{{ field.input_name }}[value]"
+                                value="{{ color_picker_value }}"
+                                data-color-picker
+                            >
+                            <input
+                                class="phrame-form-input phrame-form-color-hex"
+                                type="text"
+                                value="{{ field.value }}"
+                                placeholder="{{ field.placeholder is defined and field.placeholder is not null ? field.placeholder : '#rrggbb' }}"
+                                maxlength="7"
+                                pattern="^#[0-9a-fA-F]{6}$"
+                                aria-label="{{ field.label }} hex value"
+                                data-color-hex
+                                hidden
+                                disabled
+                            >
+                            <button type="button" class="phrame-form-btn phrame-form-btn-secondary" data-color-clear hidden>Clear</button>
+                        </div>
+                    {% endif %}
+                {% else %}
+                    <input
+                        class="phrame-form-input"
+                        id="{{ field.input_id }}"
+                        type="{{ field.input_type }}"
+                        name="{{ field.input_name }}"
+                        value="{{ field.input_type == 'password' ? '' : field.value }}"
+                        {% if field.required %}required{% endif %}
+                        {% if field.field_type == 'integer' or field.field_type == 'datetime' or (field.input_type == 'number' and field.schema_type == 'integer') %}step="1"{% elseif field.field_type == 'float' or (field.input_type == 'number' and field.schema_type == 'number') %}step="any"{% endif %}
+                        {% if field.min is not null %}min="{{ field.min }}"{% endif %}
+                        {% if field.max is not null %}max="{{ field.max }}"{% endif %}
+                        {% if field.min_length is defined and field.min_length is not null and field.input_type in ['text', 'url', 'email', 'search', 'tel', 'password'] %}minlength="{{ field.min_length }}"{% endif %}
+                        {% if field.max_length is defined and field.max_length is not null and field.input_type in ['text', 'url', 'email', 'search', 'tel', 'password'] %}maxlength="{{ field.max_length }}"{% endif %}
+                        {% if field.pattern is not null and field.input_type == 'text' %}pattern="{{ field.pattern }}"{% endif %}
+                        {% if field.placeholder is defined and field.placeholder is not null %}placeholder="{{ field.placeholder }}"{% elseif field.field_type == 'entity_reference' %}placeholder="Entity ID (e.g. ent_...)"{% elseif field.field_type == 'url' %}placeholder="https://example.com"{% elseif field.field_type == 'email' %}placeholder="name@example.com"{% endif %}
+                        {% if field.autocomplete is defined and field.autocomplete is not null %}autocomplete="{{ field.autocomplete }}"{% endif %}
+                        {% if field.field_type == 'entity_reference' and field.reference_mode == 'datalist' and field.reference_options is not empty %}list="{{ field.input_id }}_options"{% endif %}
+                        {% if field.slug_source_id is defined and field.slug_source_id is not null %}data-slug-target data-slug-source="{{ field.slug_source_id }}"{% endif %}
+                    >
+                    {% if field.field_type == 'entity_reference' and field.reference_mode == 'datalist' and field.reference_options is not empty %}
+                        <datalist id="{{ field.input_id }}_options">
+                            {% for option in field.reference_options %}
+                                <option value="{{ option.value }}">{{ option.label }}</option>
+                            {% endfor %}
+                        </datalist>
+                    {% endif %}
+                {% endif %}
+            {% endif %}
+
+            {% if field.description != '' %}
+                <div class="phrame-form-help">{{ field.description }}</div>
+            {% endif %}
+
+            {% if field.reference_help is not null %}
+                <div class="phrame-form-help">{{ field.reference_help }}</div>
+            {% endif %}
+
+            {% for error in field.errors %}
+                <div class="phrame-form-error" role="alert">{{ error }}</div>
+            {% endfor %}
+        </div>
+    {% endif %}
+{% endfor %}
