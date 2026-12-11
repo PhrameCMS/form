@@ -1,0 +1,24 @@
+<form
+    id="{{ form.id }}"
+    class="phrame-form"
+    {% if form.action != '' %}action="{{ form.action }}"{% endif %}
+    method="{{ form.method }}"
+>
+    {% if form.formErrors is not empty %}
+        <div class="phrame-form-errors" role="alert">
+            {% for error in form.formErrors %}
+                <div class="phrame-form-error">{{ error }}</div>
+            {% endfor %}
+        </div>
+    {% endif %}
+
+    {% if form.method == 'POST' and form.csrfToken is not null %}
+        <input type="hidden" name="{{ form.csrfFieldName }}" value="{{ form.csrfToken }}">
+    {% endif %}
+
+    {% include '@form/fields.html.twig' with { fields: form.fields } only %}
+
+    <div class="phrame-form-actions">
+        <button type="submit" class="phrame-form-btn phrame-form-submit">{{ form.submitLabel }}</button>
+    </div>
+</form>
