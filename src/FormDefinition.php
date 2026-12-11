@@ -92,6 +92,15 @@ final readonly class FormDefinition
             ));
         }
 
+        if ($method === 'POST' && $fieldNamePrefix !== '' && $fieldNamePrefix === $csrfFieldName) {
+            throw new FormException(sprintf(
+                'Form fieldNamePrefix "%s" in POST form "%s" collides with csrfFieldName "%s".',
+                $fieldNamePrefix,
+                $id,
+                $csrfFieldName,
+            ));
+        }
+
         $seen = [];
         foreach ($descriptors as $descriptor) {
             if (isset($seen[$descriptor->name])) {

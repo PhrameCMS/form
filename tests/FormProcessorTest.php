@@ -69,6 +69,13 @@ final class FormProcessorTest extends TestCase
             'post csrf collision' => static fn(): FormDefinition => new FormDefinition('contact', [
                 new FormFieldDescriptor('_csrf', 'Csrf', 'string', 'text'),
             ], method: 'POST', fieldNamePrefix: ''),
+            'post prefix csrf collision' => static fn(): FormDefinition => new FormDefinition(
+                'contact',
+                [new FormFieldDescriptor('email', 'Email', 'email', 'email')],
+                method: 'POST',
+                fieldNamePrefix: 'data',
+                csrfFieldName: 'data',
+            ),
         ];
 
         foreach ($invalidCases as $case => $factory) {

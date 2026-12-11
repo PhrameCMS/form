@@ -173,6 +173,16 @@ final class FieldWidgetTest extends TestCase
 
         // Context-aware widget alone returns null in site scope (does not fall back to supports())
         self::assertNull(FieldWidgetResolver::resolve([$adminMarkdown], $siteContext));
+
+        // Unscoped (scope: null) callers also never match admin-only context-aware widgets
+        $unscopedContext = new FieldWidgetContext(
+            fieldName: 'body',
+            fieldType: 'text',
+            textFormat: 'markdown',
+            scope: null,
+        );
+        self::assertSame($typeOnly, FieldWidgetResolver::resolve([$typeOnly, $adminMarkdown], $unscopedContext));
+        self::assertNull(FieldWidgetResolver::resolve([$adminMarkdown], $unscopedContext));
     }
 
     public function testEnumLabelFormatterHumanizesTokensAndPreservesHumanLabels(): void

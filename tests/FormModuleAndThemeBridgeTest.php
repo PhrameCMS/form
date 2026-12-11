@@ -179,6 +179,11 @@ final class FormModuleAndThemeBridgeTest extends TestCase
         self::assertInstanceOf(RouteCollection::class, $routes);
         self::assertSame([], $routes->all());
 
+        $headlessAssetRegistry = $headlessKernel->container()->get(ThemeModule::SITE_ASSET_REGISTRY_SERVICE);
+        self::assertInstanceOf(AssetRegistry::class, $headlessAssetRegistry);
+        self::assertSame([], $headlessAssetRegistry->namespaces());
+        self::assertSame([], $headlessAssetRegistry->scriptsForPath('/'));
+
         // Opt-in exposeSiteAssets: true -> serves /assets/ext/form/form.js and scopes scripts to /contact
         $optInKernel = new Kernel([
             new DatabaseModule('memory://'),
