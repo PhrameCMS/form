@@ -16,6 +16,7 @@ use PhrameCms\Entity\Schema\FieldInstanceDefinition;
 use PhrameCms\Entity\Schema\FieldStorageDefinition;
 use PhrameCms\Form\Contract\FieldFormWidgetInterface;
 use PhrameCms\Form\Exception\FormException;
+use PhrameCms\Form\Internal\FormFieldSupport;
 
 final readonly class SchemaFormMapper
 {
@@ -24,10 +25,8 @@ final readonly class SchemaFormMapper
     private const string DATETIME_LOCAL_MINUTE_REGEX = '/\A\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}\z/';
     private const string DATETIME_LOCAL_SECOND_REGEX = '/\A\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?\z/';
     private const string RFC3339_DATETIME_REGEX = '/\A(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:[Zz]|[+-](\d{2}):(\d{2}))\z/';
-    private const string COLOR_HEX_REGEX = '/\A#[0-9a-fA-F]{6}\z/';
     private const string CONTROL_CHAR_REGEX = '/[\x00-\x1F\x7F]/';
     private const string CONTROL_OR_WHITESPACE_REGEX = '/[\x00-\x1F\x7F\s]/u';
-    private const string LABEL_TEMPLATE_TOKEN_REGEX = '/\{([a-z][a-z0-9_]*)\}/';
 
     /** @var list<string> */
     private const array EDITORIAL_LEAD_FIELDS = [
@@ -40,28 +39,6 @@ final readonly class SchemaFormMapper
         'description',
         'body',
         'content',
-    ];
-
-    /** @var list<string> */
-    private const array TRUTHY_STRINGS = ['1', 'true', 'on', 'yes'];
-
-    /** @var list<string> */
-    private const array FALSY_STRINGS = ['0', 'false', 'off', 'no', ''];
-
-    /** @var list<string> */
-    private const array BUILTIN_FIELD_TYPES = [
-        'string',
-        'text',
-        'integer',
-        'float',
-        'boolean',
-        'datetime',
-        'json',
-        'slug',
-        'entity_reference',
-        'url',
-        'email',
-        'color',
     ];
 
     /** @var list<FieldFormWidgetInterface> */
@@ -78,7 +55,7 @@ final readonly class SchemaFormMapper
         iterable $widgets = [],
         ?string $defaultScope = null,
     ) {
-        self::assertValidScope($defaultScope);
+        FormFieldSupport::assertValidScope($defaultScope);
 
         $resolved = [];
         foreach ($widgets as $widget) {
@@ -107,7 +84,7 @@ final readonly class SchemaFormMapper
         iterable $storages = [],
         ?string $scope = null,
     ): array {
-        self::assertValidScope($scope);
+        FormFieldSupport::assertValidScope($scope);
         $effectiveScope = $scope ?? $this->defaultScope;
 
         $instancesByName = [];
@@ -197,7 +174,7 @@ final readonly class SchemaFormMapper
         bool $rejectEmptyRequired = false,
         ?string $scope = null,
     ): array {
-        self::assertValidScope($scope);
+        FormFieldSupport::assertValidScope($scope);
 
         return $this->doCoerceSubmission(
             descriptors: $descriptors,
@@ -226,7 +203,7 @@ final readonly class SchemaFormMapper
         array $submitted,
         ?string $scope = null,
     ): array {
-        self::assertValidScope($scope);
+        FormFieldSupport::assertValidScope($scope);
 
         return $this->doCoerceSubmission(
             descriptors: $descriptors,
@@ -253,7 +230,7 @@ final readonly class SchemaFormMapper
         $nextRank = 0;
 
         $labelTemplate = $bundleSchema['x-phrame-label-template'] ?? null;
-        if (is_string($labelTemplate) && preg_match_all(self::LABEL_TEMPLATE_TOKEN_REGEX, $labelTemplate, $matches) > 0) {
+        if (is_string($labelTemplate) && preg_match_all(FormFieldSupport::LABEL_TEMPLATE_TOKEN_REGEX, $labelTemplate, $matches) > 0) {
             foreach ($matches[1] as $fieldName) {
                 $ranks[$fieldName] ??= $nextRank++;
             }
@@ -339,7 +316,7 @@ final readonly class SchemaFormMapper
                 }
             }
 
-            if (self::isBooleanField($descriptor)) {
+            if (FormFieldSupport::isBooleanDescriptor($descriptor)) {
                 if (!$hasInput || $rawValue === null) {
                     $payload[$name] = false;
                     continue;
@@ -740,20 +717,6 @@ final readonly class SchemaFormMapper
     private function resolveWidget(FieldWidgetContext $context): ?FieldFormWidgetInterface
     {
         return FieldWidgetResolver::resolve($this->widgets, $context);
-    }
-
-    private static function isBooleanField(FormFieldDescriptor $descriptor): bool
-    {
-        if ($descriptor->fieldType === 'boolean') {
-            return true;
-        }
-
-        if (in_array($descriptor->fieldType, self::BUILTIN_FIELD_TYPES, true)) {
-            return false;
-        }
-
-        return $descriptor->schemaType === 'boolean'
-            || ($descriptor->schemaType === null && $descriptor->inputType === 'checkbox');
     }
 
     private static function isJsonLikeField(FormFieldDescriptor $descriptor): bool
@@ -1237,7 +1200,7 @@ final readonly class SchemaFormMapper
         string $path,
         array &$errors,
     ): ?bool {
-        $parsed = self::parseBooleanFlag($rawValue);
+        $parsed = FormFieldSupport::parseBooleanFlag($rawValue);
         if ($parsed !== null) {
             return $parsed;
         }
@@ -1247,34 +1210,6 @@ final readonly class SchemaFormMapper
             message: sprintf('Field "%s" must be a valid boolean value.', $descriptor->name),
             keyword: 'type',
         );
-
-        return null;
-    }
-
-    private static function parseBooleanFlag(mixed $rawValue): ?bool
-    {
-        if (is_bool($rawValue)) {
-            return $rawValue;
-        }
-
-        if ($rawValue === 1) {
-            return true;
-        }
-
-        if ($rawValue === 0) {
-            return false;
-        }
-
-        if (is_string($rawValue)) {
-            $normalized = strtolower(trim($rawValue));
-            if (in_array($normalized, self::TRUTHY_STRINGS, true)) {
-                return true;
-            }
-
-            if (in_array($normalized, self::FALSY_STRINGS, true)) {
-                return false;
-            }
-        }
 
         return null;
     }
@@ -1310,7 +1245,7 @@ final readonly class SchemaFormMapper
             $enabledRaw = array_key_exists('enabled', $rawValue) && $rawValue['enabled'] !== null
                 ? $rawValue['enabled']
                 : false;
-            $enabled = self::parseBooleanFlag($enabledRaw);
+            $enabled = FormFieldSupport::parseBooleanFlag($enabledRaw);
 
             if ($enabled === null) {
                 $errors[] = new ValidationError(
@@ -1467,7 +1402,7 @@ final readonly class SchemaFormMapper
         }
 
         $trimmed = trim($rawValue);
-        if (preg_match(self::COLOR_HEX_REGEX, $trimmed) !== 1) {
+        if (preg_match(FormFieldSupport::COLOR_HEX_REGEX, $trimmed) !== 1) {
             $errors[] = new ValidationError(
                 path: $path,
                 message: sprintf('Field "%s" must be a valid 6-digit hex color (#rrggbb).', $descriptor->name),
@@ -1658,19 +1593,5 @@ final readonly class SchemaFormMapper
     private static function normalizeLineEndings(string $value): string
     {
         return str_replace(["\r\n", "\r"], "\n", $value);
-    }
-
-    /**
-     * @throws FormException
-     */
-    private static function assertValidScope(?string $scope): void
-    {
-        if ($scope !== null && preg_match(FieldWidgetContext::SCOPE_PATTERN, $scope) !== 1) {
-            throw new FormException(sprintf(
-                'Invalid form scope "%s": must match %s.',
-                $scope,
-                FieldWidgetContext::SCOPE_PATTERN,
-            ));
-        }
     }
 }
