@@ -635,4 +635,287 @@ final class SchemaFormMapperTest extends TestCase
             }
         }
     }
+
+    public function testNonDelegatedWidgetsOnSingleAndMultipleFieldsAndRequiredMultiErrorSemantics(): void
+    {
+        $multiWidget = new class implements FieldFormWidgetInterface {
+            public function supports(string $fieldType): bool
+            {
+                return $fieldType === 'custom_tag';
+            }
+
+            public function inputType(?FieldStorageDefinition $storage = null, ?FieldInstanceDefinition $instance = null): string
+            {
+                return 'text';
+            }
+
+            public function template(): ?string
+            {
+                return null;
+            }
+
+            public function coerce(mixed $rawValue, FormFieldDescriptor $descriptor, string $path): FieldCoercionResult
+            {
+                if ($rawValue === 'EMPTY') {
+                    return FieldCoercionResult::empty();
+                }
+
+                if ($rawValue === 'BAD') {
+                    return FieldCoercionResult::errors([
+                        new ValidationError($path, 'Bad widget token.', 'format'),
+                    ]);
+                }
+
+                return FieldCoercionResult::value('tok:' . (is_string($rawValue) ? $rawValue : ''));
+            }
+
+            public function formatForForm(mixed $value, FormFieldDescriptor $descriptor): ?string
+            {
+                return null;
+            }
+        };
+
+        $mapper = new SchemaFormMapper([$multiWidget]);
+        $descriptors = [
+            new FormFieldDescriptor('tags', 'Tags', 'custom_tag', 'text', required: true, multiple: true, cardinality: -1),
+            new FormFieldDescriptor('single_tag', 'Single', 'custom_tag', 'text'),
+            new FormFieldDescriptor('after', 'After', 'string', 'text'),
+            new FormFieldDescriptor('req_nums', 'Nums', 'integer', 'number', required: true, multiple: true, cardinality: -1),
+        ];
+
+        // Non-delegated multi-value widget: value + empty skipped, subsequent fields still processed
+        $ok = $mapper->coerceSubmission($descriptors, [
+            'tags' => ['alpha', 'EMPTY', 'beta'],
+            'single_tag' => 'EMPTY',
+            'after' => 'kept',
+            'req_nums' => [10 => '5', 20 => '6'],
+        ]);
+        self::assertSame(['tok:alpha', 'tok:beta'], $ok['tags']);
+        self::assertArrayNotHasKey('single_tag', $ok);
+        self::assertSame('kept', $ok['after']);
+        self::assertSame([5, 6], $ok['req_nums']);
+
+        // Non-delegated multi-value widget error + single-value widget error do not stop subsequent field processing
+        try {
+            $mapper->coerceSubmission($descriptors, [
+                'tags' => ['BAD'],
+                'single_tag' => 'BAD',
+                'after' => ['bad-after'],
+                'req_nums' => ['not-an-int'],
+            ], rejectEmptyRequired: true);
+            self::fail('Expected ValidationException.');
+        } catch (ValidationException $exception) {
+            $paths = array_map(static fn(ValidationError $e): string => $e->path, $exception->errors());
+            // Required multi-value fields with item errors must NOT also emit a duplicate /tags or /req_nums required error
+            self::assertSame(['/tags/0', '/single_tag', '/after', '/req_nums/0'], $paths);
+        }
+
+        // Required multi-value field with all empty values DOES emit a required error under fullUpdate
+        try {
+            $mapper->coerceFullUpdateSubmission(
+                [new FormFieldDescriptor('req_nums', 'Nums', 'integer', 'number', required: true, multiple: true, cardinality: -1)],
+                ['req_nums' => '   '],
+            );
+            self::fail('Expected required ValidationException for empty required multi-value field.');
+        } catch (ValidationException $exception) {
+            self::assertCount(1, $exception->errors());
+            self::assertSame('/req_nums', $exception->errors()[0]->path);
+            self::assertSame('required', $exception->errors()[0]->keyword);
+        }
+    }
+
+    public function testMetadataPrecedenceEdgeCoercionsAndScopeValidationOnCoercionMethods(): void
+    {
+        $adminWidget = new class implements ContextAwareFieldFormWidgetInterface {
+            public function supports(string $fieldType): bool
+            {
+                return false;
+            }
+
+            public function supportsContext(FieldWidgetContext $context): bool
+            {
+                return $context->scope === 'admin' && $context->fieldType === 'string';
+            }
+
+            public function inputType(?FieldStorageDefinition $storage = null, ?FieldInstanceDefinition $instance = null): string
+            {
+                return 'text';
+            }
+
+            public function template(): string
+            {
+                return '@admin/string.html.twig';
+            }
+
+            public function coerce(mixed $rawValue, FormFieldDescriptor $descriptor, string $path): FieldCoercionResult
+            {
+                return FieldCoercionResult::value('admin:' . (is_string($rawValue) ? $rawValue : ''));
+            }
+
+            public function formatForForm(mixed $value, FormFieldDescriptor $descriptor): ?string
+            {
+                return null;
+            }
+        };
+
+        $mapper = new SchemaFormMapper([$adminWidget], defaultScope: 'site');
+
+        // Scope validation on coerceSubmission & coerceFullUpdateSubmission
+        try {
+            $mapper->coerceSubmission([], [], scope: 'Bad!');
+            self::fail('Expected FormException for invalid coerceSubmission scope.');
+        } catch (FormException $exception) {
+            self::assertStringContainsString('Invalid form scope', $exception->getMessage());
+        }
+
+        try {
+            $mapper->coerceFullUpdateSubmission([], [], scope: 'Bad!');
+            self::fail('Expected FormException for invalid coerceFullUpdateSubmission scope.');
+        } catch (FormException $exception) {
+            self::assertStringContainsString('Invalid form scope', $exception->getMessage());
+        }
+
+        // Explicit scope override takes precedence over defaultScope ('site')
+        $singleStr = [new FormFieldDescriptor('note', 'Note', 'string', 'text')];
+        self::assertSame(['note' => 'admin:hi'], $mapper->coerceSubmission($singleStr, ['note' => 'hi'], scope: 'admin'));
+        self::assertSame(['note' => 'admin:hi'], $mapper->coerceFullUpdateSubmission($singleStr, ['note' => 'hi'], scope: 'admin'));
+
+        // FieldStorageDefinition + FieldInstanceDefinition metadata precedence, labels, bounds, custom inputTypes
+        $storageCustomObj = new FieldStorageDefinition('content', 'c_obj', 'custom_type', 1, settings: ['pattern' => '^s$', 'minimum' => 1, 'minLength' => 0, 'enum' => ['s1'], 'target_entity_type' => ' node ', 'target_bundles' => [' b1 ', 'b1', '']]);
+        $storageCustomArr = new FieldStorageDefinition('content', 'c_arr', 'custom_type', 1);
+        $storageCustomInt = new FieldStorageDefinition('content', 'c_int', 'custom_type', 1);
+        $storageCustomNum = new FieldStorageDefinition('content', 'c_num', 'custom_type', 1);
+        $storageCustomBool = new FieldStorageDefinition('content', 'c_bool', 'custom_type', 1);
+        $storageCustomStr = new FieldStorageDefinition('content', 'c_str', 'custom_type', 1);
+        $storageText = new FieldStorageDefinition('content', 'rich_body', 'text', 1, settings: ['format' => 'html']);
+
+        $instanceObj = new FieldInstanceDefinition('content', 'article', 'c_obj', '   ', description: 'Instance desc', required: false, defaultValue: 'inst-default', constraints: ['pattern' => '^i$', 'maximum' => 9.5, 'maxLength' => 10], weight: 5);
+        $instanceOnly = new FieldInstanceDefinition('content', 'article', 'instance_only_field', 'Instance Label', description: '', weight: 2);
+
+        $descriptors = $mapper->mapFields(
+            bundleSchema: [
+                'type' => 'object',
+                'x-phrame-label-template' => '{second_tok} {first_tok} {second_tok}',
+                'properties' => [
+                    'c_obj' => ['type' => 'object', 'title' => '   ', 'description' => 'Schema desc', 'default' => 'schema-default'],
+                    'c_arr' => ['type' => 'array', 'x-phrame-placeholder' => 'Prop PH', 'x-phrame-autocomplete' => 'prop-ac', 'items' => ['type' => 'string', 'x-phrame-placeholder' => 'Item PH', 'x-phrame-autocomplete' => 'item-ac']],
+                    'c_int' => ['type' => 'integer'],
+                    'c_num' => ['type' => 'number'],
+                    'c_bool' => ['type' => 'boolean'],
+                    'c_str' => ['type' => 'string'],
+                    'rich_body' => ['type' => 'string'],
+                    'exact_255' => ['type' => 'string', 'maxLength' => 255, 'title' => 'Exact 255'],
+                    'format_md' => ['type' => 'string', 'format' => 'markdown', 'maxLength' => 100],
+                    'max_one_arr' => ['type' => 'array', 'maxItems' => 1, 'items' => ['type' => 'string', 'maxLength' => 20]],
+                    'first_tok' => ['type' => 'string', 'maxLength' => 20],
+                    'second_tok' => ['type' => 'string', 'maxLength' => 20],
+                ],
+            ],
+            instances: [$instanceObj, $instanceOnly],
+            storages: [$storageCustomObj, $storageCustomArr, $storageCustomInt, $storageCustomNum, $storageCustomBool, $storageCustomStr, $storageText],
+        );
+
+        $byName = [];
+        foreach ($descriptors as $d) {
+            $byName[$d->name] = $d;
+        }
+
+        // Tie-breaker order: second_tok before first_tok (duplicate token does not overwrite rank)
+        $names = array_map(static fn(FormFieldDescriptor $d): string => $d->name, $descriptors);
+        self::assertLessThan(array_search('first_tok', $names, true), array_search('second_tok', $names, true));
+
+        // Instance & storage precedence + humanized label when instance label & schema title are blank
+        self::assertSame('C Obj', $byName['c_obj']->label);
+        self::assertSame('Instance desc', $byName['c_obj']->description);
+        self::assertSame('inst-default', $byName['c_obj']->defaultValue);
+        self::assertSame('^i$', $byName['c_obj']->pattern);
+        self::assertSame(1, $byName['c_obj']->min);
+        self::assertSame(9.5, $byName['c_obj']->max);
+        self::assertSame(0, $byName['c_obj']->minLength);
+        self::assertSame(10, $byName['c_obj']->maxLength);
+        self::assertSame(['s1'], $byName['c_obj']->enumOptions);
+        self::assertSame('node', $byName['c_obj']->targetEntityType);
+        self::assertSame(['b1'], $byName['c_obj']->targetBundles);
+        self::assertSame(5, $byName['c_obj']->weight);
+
+        // Instance-only field (not in properties) still mapped with instance label
+        self::assertSame('Instance Label', $byName['instance_only_field']->label);
+        self::assertSame(0, $byName['exact_255']->weight);
+        self::assertSame('Exact 255', $byName['exact_255']->label);
+        self::assertSame('string', $byName['exact_255']->fieldType);
+        self::assertSame('text', $byName['format_md']->fieldType);
+        self::assertSame('markdown', $byName['format_md']->textFormat);
+        self::assertSame('html', $byName['rich_body']->textFormat);
+        self::assertSame(-1, $byName['max_one_arr']->cardinality);
+
+        // Custom field types mapInputType fallback by schemaType + propertySchema overrides itemSchema hints
+        self::assertSame('json', $byName['c_obj']->inputType);
+        self::assertSame('json', $byName['c_arr']->inputType);
+        self::assertSame('Prop PH', $byName['c_arr']->placeholder);
+        self::assertSame('prop-ac', $byName['c_arr']->autocomplete);
+        self::assertSame('number', $byName['c_int']->inputType);
+        self::assertSame('number', $byName['c_num']->inputType);
+        self::assertSame('checkbox', $byName['c_bool']->inputType);
+        self::assertSame('text', $byName['c_str']->inputType);
+
+        // Coercion edge cases: whitespace preservation on string/text vs trim/empty on others, float from int, color composite
+        $edgeDescriptors = [
+            new FormFieldDescriptor('str_ws', 'Str', 'string', 'text'),
+            new FormFieldDescriptor('txt_ws', 'Txt', 'text', 'textarea'),
+            new FormFieldDescriptor('int_ws', 'Int', 'integer', 'number'),
+            new FormFieldDescriptor('int_pad', 'IntPad', 'integer', 'number'),
+            new FormFieldDescriptor('flt_int', 'FltInt', 'float', 'number'),
+            new FormFieldDescriptor('flt_pad', 'FltPad', 'float', 'number'),
+            new FormFieldDescriptor('url_pad', 'Url', 'url', 'url'),
+            new FormFieldDescriptor('email_pad', 'Email', 'email', 'email'),
+            new FormFieldDescriptor('color_pad', 'Color', 'color', 'color'),
+            new FormFieldDescriptor('color_null_flag', 'ColorNullFlag', 'color', 'color'),
+            new FormFieldDescriptor('color_val_only', 'ColorValOnly', 'color', 'color'),
+            new FormFieldDescriptor('dt_pad', 'DT', 'datetime', 'datetime-local'),
+            new FormFieldDescriptor('ref_pad', 'Ref', 'entity_reference', 'text'),
+            new FormFieldDescriptor('bool_null', 'Bool', 'boolean', 'checkbox'),
+        ];
+
+        $coerced = $mapper->coerceSubmission($edgeDescriptors, [
+            'str_ws' => '   ',
+            'txt_ws' => '  ',
+            'int_ws' => '   ',
+            'int_pad' => ' 42 ',
+            'flt_int' => 7,
+            'flt_pad' => ' 2.25 ',
+            'url_pad' => ' https://example.com/ok ',
+            'email_pad' => ' ada@example.com ',
+            'color_pad' => ' #AABBCC ',
+            'color_null_flag' => ['enabled' => null, 'value' => '#112233'],
+            'color_val_only' => ['value' => '#112233'],
+            'dt_pad' => ' 2026-12-11T14:30 ',
+            'ref_pad' => ' ent_1 ',
+            'bool_null' => null,
+        ]);
+
+        self::assertSame('   ', $coerced['str_ws']);
+        self::assertSame('  ', $coerced['txt_ws']);
+        self::assertArrayNotHasKey('int_ws', $coerced);
+        self::assertSame(42, $coerced['int_pad']);
+        self::assertSame(7.0, $coerced['flt_int']);
+        self::assertSame(2.25, $coerced['flt_pad']);
+        self::assertSame('https://example.com/ok', $coerced['url_pad']);
+        self::assertSame('ada@example.com', $coerced['email_pad']);
+        self::assertSame('#aabbcc', $coerced['color_pad']);
+        self::assertArrayNotHasKey('color_null_flag', $coerced);
+        self::assertArrayNotHasKey('color_val_only', $coerced);
+        self::assertSame('2026-12-11T14:30:00Z', $coerced['dt_pad']);
+        self::assertSame('ent_1', $coerced['ref_pad']);
+        self::assertFalse($coerced['bool_null']);
+
+        // Uppercase dangerous URL scheme & URL with embedded whitespace rejected
+        foreach (['JAVASCRIPT:alert(1)', 'https://example.com/has space'] as $badUrl) {
+            try {
+                $mapper->coerceSubmission([new FormFieldDescriptor('u', 'U', 'url', 'url')], ['u' => $badUrl]);
+                self::fail(sprintf('Expected ValidationException for URL "%s".', $badUrl));
+            } catch (ValidationException $exception) {
+                self::assertSame('/u', $exception->errors()[0]->path);
+            }
+        }
+    }
 }
