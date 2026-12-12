@@ -45,10 +45,18 @@ final class FormProcessorTest extends TestCase
             id: 'search',
             descriptors: [new FormFieldDescriptor('_csrf', 'Field', 'string', 'text')],
             method: 'GET',
+            fieldNamePrefix: '',
+        );
+        self::assertSame('GET', $getForm->method);
+
+        $prefixedGetForm = new FormDefinition(
+            id: 'search_prefixed',
+            descriptors: [new FormFieldDescriptor('query', 'Query', 'string', 'text')],
+            method: 'GET',
             fieldNamePrefix: 'data',
             csrfFieldName: 'data',
         );
-        self::assertSame('GET', $getForm->method);
+        self::assertSame('GET', $prefixedGetForm->method);
 
         $invalidCases = [
             'bad id' => [static fn(): FormDefinition => new FormDefinition('Bad-Id', []), 'Invalid form ID "Bad-Id"'],

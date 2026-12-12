@@ -271,18 +271,23 @@ final class FormViewBuilderTest extends TestCase
         $builder = new FormViewBuilder();
         $descriptors = [
             new FormFieldDescriptor('a/b~c', 'Special', 'string', 'text'),
+            new FormFieldDescriptor('k~1v', 'Order', 'string', 'text'),
             new FormFieldDescriptor('title', 'Title', 'string', 'text'),
         ];
 
         $validation = ValidationException::fromResult(ValidationResult::invalid([
             new ValidationError('/a~1b~0c', 'Direct escaped', 'custom'),
             new ValidationError('/fields/a~1b~0c', 'Nested escaped', 'custom'),
+            new ValidationError('/k~01v', 'RFC 6901 order', 'custom'),
             new ValidationError('/fields', 'Missing nested segment', 'custom'),
             new ValidationError('/', 'Root slash only', 'custom'),
         ]));
 
         $mapped = $builder->mapValidationException($validation, $descriptors);
-        self::assertSame(['a/b~c' => ['Direct escaped', 'Nested escaped']], $mapped['field_errors']);
+        self::assertSame([
+            'a/b~c' => ['Direct escaped', 'Nested escaped'],
+            'k~1v' => ['RFC 6901 order'],
+        ], $mapped['field_errors']);
         self::assertSame(['/fields: Missing nested segment', '/: Root slash only'], $mapped['form_errors']);
 
         // Multiline EntityException messages, whitespace trimming, and "for field" pattern
