@@ -345,6 +345,7 @@ final readonly class FormViewBuilder
      */
     private function formatSingleFieldState(
         FormFieldDescriptor $descriptor,
+        #[SensitiveParameter]
         mixed $rawValue,
         bool $isRawSubmission,
         ?FieldFormWidgetInterface $widget,
@@ -381,6 +382,7 @@ final readonly class FormViewBuilder
      */
     private function formatMultipleValues(
         FormFieldDescriptor $descriptor,
+        #[SensitiveParameter]
         mixed $rawValue,
         bool $isRawSubmission,
         ?FieldFormWidgetInterface $widget,
@@ -401,6 +403,7 @@ final readonly class FormViewBuilder
 
     private function formatScalarInputValue(
         FormFieldDescriptor $descriptor,
+        #[SensitiveParameter]
         mixed $value,
         bool $isRawSubmission,
         ?FieldFormWidgetInterface $widget,

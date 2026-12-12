@@ -991,6 +991,7 @@ final readonly class SchemaFormMapper
     private function coerceMultiple(
         FormFieldDescriptor $descriptor,
         bool $hasInput,
+        #[SensitiveParameter]
         mixed $rawValue,
         ?FieldFormWidgetInterface $widget,
         array &$errors,
