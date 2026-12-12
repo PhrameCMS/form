@@ -8,6 +8,7 @@ use PhrameCms\Core\Contract\SchemaValidatorInterface;
 use PhrameCms\Core\Exception\ValidationException;
 use PhrameCms\Core\Schema\JsonSchemaValidator;
 use PhrameCms\Core\Schema\ValidationResult;
+use SensitiveParameter;
 
 final readonly class FormProcessor
 {
@@ -23,7 +24,9 @@ final readonly class FormProcessor
      */
     public function createView(
         FormDefinition $definition,
+        #[SensitiveParameter]
         array $initialValues = [],
+        #[SensitiveParameter]
         ?string $csrfToken = null,
         array $referenceOptions = [],
         ?string $labelTemplate = null,
@@ -68,7 +71,9 @@ final readonly class FormProcessor
      */
     public function process(
         FormDefinition $definition,
+        #[SensitiveParameter]
         array $rawBody,
+        #[SensitiveParameter]
         ?string $csrfToken = null,
         bool $fullUpdate = false,
         ?callable $customValidator = null,
@@ -196,7 +201,7 @@ final readonly class FormProcessor
      *
      * @return array<string, mixed>
      */
-    private static function extractSubmittedFields(array $rawBody, string $fieldNamePrefix): array
+    private static function extractSubmittedFields(#[SensitiveParameter] array $rawBody, string $fieldNamePrefix): array
     {
         if ($fieldNamePrefix !== '') {
             $nested = $rawBody[$fieldNamePrefix] ?? null;

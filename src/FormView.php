@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PhrameCms\Form;
 
+use SensitiveParameter;
+
 final readonly class FormView
 {
     /**
@@ -19,6 +21,7 @@ final readonly class FormView
         public string $submitLabel,
         public string $fieldNamePrefix,
         public string $idPrefix,
+        #[SensitiveParameter]
         public ?string $csrfToken,
         public string $csrfFieldName,
         public array $fields,
@@ -31,5 +34,27 @@ final readonly class FormView
     public function hasErrors(): bool
     {
         return $this->formErrors !== [] || $this->fieldErrors !== [];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function __debugInfo(): array
+    {
+        return [
+            'id' => $this->id,
+            'action' => $this->action,
+            'method' => $this->method,
+            'submitLabel' => $this->submitLabel,
+            'fieldNamePrefix' => $this->fieldNamePrefix,
+            'idPrefix' => $this->idPrefix,
+            'csrfToken' => $this->csrfToken !== null ? '[REDACTED]' : null,
+            'csrfFieldName' => $this->csrfFieldName,
+            'fields' => $this->fields,
+            'fieldErrors' => $this->fieldErrors,
+            'formErrors' => $this->formErrors,
+            'submitted' => $this->submitted,
+            'valid' => $this->valid,
+        ];
     }
 }
