@@ -195,5 +195,10 @@ final class FieldWidgetTest extends TestCase
         self::assertSame('Dog Breeds', EnumLabelFormatter::humanize('Dog Breeds'));
         self::assertSame('iOS App', EnumLabelFormatter::humanize('iOS App'));
         self::assertSame('Api V2', EnumLabelFormatter::humanize('apiV2'));
+        self::assertSame('Über Groß', EnumLabelFormatter::humanize('über_groß'));
+        self::assertSame('Über Gross', EnumLabelFormatter::humanize('ÜBER_GROSS'));
+        self::assertSame('Über Uns', EnumLabelFormatter::humanize('Über Uns'));
+        self::assertSame('___', EnumLabelFormatter::humanize('___'));
+        self::assertSame('Hello', EnumLabelFormatter::humanize('  _hello_  '));
     }
 }

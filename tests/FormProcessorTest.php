@@ -45,45 +45,50 @@ final class FormProcessorTest extends TestCase
             id: 'search',
             descriptors: [new FormFieldDescriptor('_csrf', 'Field', 'string', 'text')],
             method: 'GET',
-            fieldNamePrefix: '',
+            fieldNamePrefix: 'data',
+            csrfFieldName: 'data',
         );
         self::assertSame('GET', $getForm->method);
 
         $invalidCases = [
-            'bad id' => static fn(): FormDefinition => new FormDefinition('Bad-Id', []),
-            'external action' => static fn(): FormDefinition => new FormDefinition('contact', [], action: 'https://evil.example/post'),
-            'protocol-relative action' => static fn(): FormDefinition => new FormDefinition('contact', [], action: '//evil.example/post'),
-            'backslash action' => static fn(): FormDefinition => new FormDefinition('contact', [], action: '/\\evil.example'),
-            'javascript action' => static fn(): FormDefinition => new FormDefinition('contact', [], action: 'javascript:alert(1)'),
-            'control char action' => static fn(): FormDefinition => new FormDefinition('contact', [], action: "/ok\r\n"),
-            'bad method' => static fn(): FormDefinition => new FormDefinition('contact', [], method: /** @phpstan-ignore argument.type */ 'PUT'),
-            'bad fieldNamePrefix' => static fn(): FormDefinition => new FormDefinition('contact', [], fieldNamePrefix: 'Bad-Prefix'),
-            'bad idPrefix' => static fn(): FormDefinition => new FormDefinition('contact', [], idPrefix: '123bad'),
-            'empty submitLabel' => static fn(): FormDefinition => new FormDefinition('contact', [], submitLabel: '   '),
-            'bad csrfFieldName' => static fn(): FormDefinition => new FormDefinition('contact', [], csrfFieldName: 'bad field!'),
-            'bad scope' => static fn(): FormDefinition => new FormDefinition('contact', [], scope: 'Bad!'),
-            'duplicate field' => static fn(): FormDefinition => new FormDefinition('contact', [
+            'bad id' => [static fn(): FormDefinition => new FormDefinition('Bad-Id', []), 'Invalid form ID "Bad-Id"'],
+            'external action' => [static fn(): FormDefinition => new FormDefinition('contact', [], action: 'https://evil.example/post'), 'Invalid form action "https://evil.example/post"'],
+            'protocol-relative action' => [static fn(): FormDefinition => new FormDefinition('contact', [], action: '//evil.example/post'), 'Invalid form action "//evil.example/post"'],
+            'backslash action' => [static fn(): FormDefinition => new FormDefinition('contact', [], action: '/\\evil.example'), 'Invalid form action "/\\evil.example"'],
+            'javascript action' => [static fn(): FormDefinition => new FormDefinition('contact', [], action: 'javascript:alert(1)'), 'Invalid form action "javascript:alert(1)"'],
+            'control char action' => [static fn(): FormDefinition => new FormDefinition('contact', [], action: "/ok\r\n"), 'Invalid form action'],
+            'bad method' => [static fn(): FormDefinition => new FormDefinition('contact', [], method: /** @phpstan-ignore argument.type */ 'PUT'), 'Invalid form method "PUT"'],
+            'bad fieldNamePrefix' => [static fn(): FormDefinition => new FormDefinition('contact', [], fieldNamePrefix: 'Bad-Prefix'), 'Invalid form fieldNamePrefix "Bad-Prefix"'],
+            'bad idPrefix' => [static fn(): FormDefinition => new FormDefinition('contact', [], idPrefix: '123bad'), 'Invalid form idPrefix "123bad"'],
+            'empty submitLabel' => [static fn(): FormDefinition => new FormDefinition('contact', [], submitLabel: '   '), 'submitLabel must be a non-empty string'],
+            'bad csrfFieldName' => [static fn(): FormDefinition => new FormDefinition('contact', [], csrfFieldName: 'bad field!'), 'Invalid form csrfFieldName "bad field!"'],
+            'bad scope' => [static fn(): FormDefinition => new FormDefinition('contact', [], scope: 'Bad!'), 'Invalid form scope "Bad!"'],
+            'duplicate field' => [static fn(): FormDefinition => new FormDefinition('contact', [
                 new FormFieldDescriptor('email', 'Email', 'email', 'email'),
                 new FormFieldDescriptor('email', 'Email 2', 'email', 'email'),
-            ]),
-            'post csrf collision' => static fn(): FormDefinition => new FormDefinition('contact', [
+            ]), 'Duplicate field name "email" in form "contact"'],
+            'post csrf collision' => [static fn(): FormDefinition => new FormDefinition('contact', [
                 new FormFieldDescriptor('_csrf', 'Csrf', 'string', 'text'),
-            ], method: 'POST', fieldNamePrefix: ''),
-            'post prefix csrf collision' => static fn(): FormDefinition => new FormDefinition(
+            ], method: 'POST', fieldNamePrefix: ''), 'Field name "_csrf" in POST form "contact" collides with csrfFieldName "_csrf"'],
+            'post prefix csrf collision' => [static fn(): FormDefinition => new FormDefinition(
                 'contact',
                 [new FormFieldDescriptor('email', 'Email', 'email', 'email')],
                 method: 'POST',
                 fieldNamePrefix: 'data',
                 csrfFieldName: 'data',
-            ),
+            ), 'Form fieldNamePrefix "data" in POST form "contact" collides with csrfFieldName "data"'],
         ];
 
-        foreach ($invalidCases as $case => $factory) {
+        foreach ($invalidCases as $case => [$factory, $expectedMessage]) {
             try {
                 $factory();
                 self::fail(sprintf('Expected FormException for case "%s".', $case));
-            } catch (FormException) {
-                $this->addToAssertionCount(1);
+            } catch (FormException $exception) {
+                self::assertStringContainsString(
+                    $expectedMessage,
+                    $exception->getMessage(),
+                    sprintf('Unexpected FormException message for case "%s".', $case),
+                );
             }
         }
     }
@@ -223,5 +228,71 @@ final class FormProcessorTest extends TestCase
         );
         self::assertTrue($withNickname->valid);
         self::assertSame(['name' => 'Ada', 'nickname' => 'Countess'], $withNickname->data);
+    }
+
+    public function testCreateViewAndProcessRespectAutoSlugDefaultsRawSubmissionAndCoercionShortCircuit(): void
+    {
+        $mapper = new SchemaFormMapper(defaultScope: 'site');
+        $processor = new FormProcessor($mapper, new FormViewBuilder(defaultScope: 'site'));
+
+        $definition = new FormDefinition(
+            id: 'article',
+            descriptors: [
+                new FormFieldDescriptor('title', 'Title', 'string', 'text', required: true, defaultValue: 'Untitled'),
+                new FormFieldDescriptor('slug', 'Slug', 'slug', 'text', required: true),
+                new FormFieldDescriptor('published_at', 'Published', 'datetime', 'datetime-local'),
+            ],
+            jsonSchema: [
+                'type' => 'object',
+                'required' => ['title', 'slug'],
+                'properties' => [
+                    'title' => ['type' => 'string', 'minLength' => 1],
+                    'slug' => ['type' => 'string', 'minLength' => 1],
+                    'published_at' => ['type' => 'string'],
+                ],
+            ],
+        );
+
+        // createView uses isRawSubmission: false (uses defaultValue & formats UTC datetime) and autoSlug: false
+        $initial = $processor->createView($definition, initialValues: [
+            'slug' => 'existing-slug',
+            'published_at' => '2026-12-11T14:30:00Z',
+        ]);
+        self::assertSame('Untitled', $initial->fields[0]['value']);
+        self::assertNull($initial->fields[1]['slug_source_id']);
+        self::assertSame('2026-12-11T14:30:00', $initial->fields[2]['value']);
+
+        // Coercion failure short-circuits JSON Schema validation and preserves raw submission (isRawSubmission: true)
+        $coercionFailed = $processor->process($definition, [
+            'title' => 'Hello',
+            'slug' => 'hello',
+            'published_at' => 'not-a-date',
+        ]);
+        self::assertFalse($coercionFailed->valid);
+        self::assertArrayHasKey('published_at', $coercionFailed->fieldErrors);
+        self::assertArrayNotHasKey('title', $coercionFailed->fieldErrors);
+        self::assertSame('not-a-date', $coercionFailed->view->fields[2]['value']);
+
+        // Coercion failure on empty title does NOT also run JSON Schema validation (no duplicate required error)
+        $coercionErrorWithInvalidDt = $processor->process($definition, [
+            'published_at' => '2026-12-11T14:30:00Z',
+            'title' => ['bad-array'],
+            'slug' => 'ok',
+        ]);
+        self::assertFalse($coercionErrorWithInvalidDt->valid);
+        // Raw datetime string stays verbatim on error view because isRawSubmission: true
+        self::assertSame('2026-12-11T14:30:00Z', $coercionErrorWithInvalidDt->view->fields[2]['value']);
+        self::assertArrayHasKey('title', $coercionErrorWithInvalidDt->fieldErrors);
+        self::assertArrayNotHasKey('slug', $coercionErrorWithInvalidDt->fieldErrors);
+
+        // Valid submission builds view with isRawSubmission: false (formats UTC datetime) and autoSlug: false
+        $valid = $processor->process($definition, [
+            'title' => 'Hello',
+            'slug' => 'hello',
+            'published_at' => '2026-12-11T14:30',
+        ]);
+        self::assertTrue($valid->valid);
+        self::assertNull($valid->view->fields[1]['slug_source_id']);
+        self::assertSame('2026-12-11T14:30:00', $valid->view->fields[2]['value']);
     }
 }
