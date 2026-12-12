@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PhrameCms\Form;
 
 use PhrameCms\Form\Exception\FormException;
+use PhrameCms\Form\Internal\FormFieldSupport;
 
 /**
  * Immutable field metadata context passed to {@see \PhrameCms\Form\Contract\ContextAwareFieldFormWidgetInterface::supportsContext()}.
@@ -45,13 +46,7 @@ final readonly class FieldWidgetContext
             throw new FormException('Field widget context fieldType must be a non-empty string.');
         }
 
-        if ($scope !== null && preg_match(self::SCOPE_PATTERN, $scope) !== 1) {
-            throw new FormException(sprintf(
-                'Invalid field widget scope "%s": must match %s.',
-                $scope,
-                self::SCOPE_PATTERN,
-            ));
-        }
+        FormFieldSupport::assertValidScope($scope, 'field widget scope');
     }
 
     /**

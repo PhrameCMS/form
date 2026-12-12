@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace PhrameCms\Form;
 
 use PhrameCms\Form\Exception\FormException;
+use PhrameCms\Form\Internal\FormFieldSupport;
 
 final readonly class FormDefinition
 {
@@ -84,13 +85,7 @@ final readonly class FormDefinition
             ));
         }
 
-        if ($scope !== null && preg_match(FieldWidgetContext::SCOPE_PATTERN, $scope) !== 1) {
-            throw new FormException(sprintf(
-                'Invalid form scope "%s": must match %s.',
-                $scope,
-                FieldWidgetContext::SCOPE_PATTERN,
-            ));
-        }
+        FormFieldSupport::assertValidScope($scope);
 
         if ($method === 'POST' && $fieldNamePrefix !== '' && $fieldNamePrefix === $csrfFieldName) {
             throw new FormException(sprintf(

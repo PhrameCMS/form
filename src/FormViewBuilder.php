@@ -10,6 +10,7 @@ use PhrameCms\Entity\Exception\EntityException;
 use PhrameCms\Form\Contract\FieldFormWidgetInterface;
 use PhrameCms\Form\Contract\RepeaterItemFieldFormWidgetInterface;
 use PhrameCms\Form\Exception\FormException;
+use PhrameCms\Form\Internal\FormFieldSupport;
 
 /**
  * Pure helper for formatting interactive web form view-models and mapping
@@ -18,27 +19,9 @@ use PhrameCms\Form\Exception\FormException;
 final readonly class FormViewBuilder
 {
     private const string UTC_DATETIME_LOCAL_REGEX = '/\A(\d{4}-\d{2}-\d{2})[Tt](\d{2}:\d{2}(?::\d{2})?)(?:\.\d{1,9})?[Zz]\z/';
-    private const string COLOR_HEX_REGEX = '/\A#[0-9a-fA-F]{6}\z/';
-    private const string LABEL_TEMPLATE_TOKEN_REGEX = '/\{([a-z][a-z0-9_]*)\}/';
 
     /** @var list<string> */
     private const array SLUG_SOURCE_FALLBACK_FIELDS = ['title', 'name', 'label'];
-
-    /** @var list<string> */
-    private const array BUILTIN_FIELD_TYPES = [
-        'string',
-        'text',
-        'integer',
-        'float',
-        'boolean',
-        'datetime',
-        'json',
-        'slug',
-        'entity_reference',
-        'url',
-        'email',
-        'color',
-    ];
 
     /** @var list<FieldFormWidgetInterface> */
     private array $widgets;
@@ -54,7 +37,7 @@ final readonly class FormViewBuilder
         iterable $widgets = [],
         ?string $defaultScope = null,
     ) {
-        self::assertValidScope($defaultScope);
+        FormFieldSupport::assertValidScope($defaultScope);
 
         $resolved = [];
         foreach ($widgets as $widget) {
@@ -126,7 +109,7 @@ final readonly class FormViewBuilder
         string $idPrefix = 'field_',
         ?string $scope = null,
     ): array {
-        self::assertValidScope($scope);
+        FormFieldSupport::assertValidScope($scope);
         $effectiveScope = $scope ?? $this->defaultScope;
 
         $views = [];
@@ -367,14 +350,14 @@ final readonly class FormViewBuilder
         if ($widget !== null && $rawValue !== null && !($isRawSubmission && is_string($rawValue))) {
             $widgetFormatted = $widget->formatForForm($rawValue, $descriptor);
             if ($widgetFormatted !== null) {
-                $checked = $descriptor->inputType === 'checkbox' && self::toBool($widgetFormatted);
+                $checked = $descriptor->inputType === 'checkbox' && FormFieldSupport::isTruthy($widgetFormatted);
 
                 return [$widgetFormatted, $checked, false];
             }
         }
 
-        if (self::isBooleanDescriptor($descriptor)) {
-            $checked = self::toBool($rawValue);
+        if (FormFieldSupport::isBooleanDescriptor($descriptor)) {
+            $checked = FormFieldSupport::isTruthy($rawValue);
 
             return [$checked ? '1' : '0', $checked, false];
         }
@@ -386,7 +369,7 @@ final readonly class FormViewBuilder
         }
 
         $singleValue = $this->formatScalarInputValue($descriptor, $rawValue, $isRawSubmission, null);
-        $checked = $descriptor->inputType === 'checkbox' && self::toBool($singleValue);
+        $checked = $descriptor->inputType === 'checkbox' && FormFieldSupport::isTruthy($singleValue);
 
         return [$singleValue, $checked, false];
     }
@@ -456,15 +439,15 @@ final readonly class FormViewBuilder
         }
 
         if ($descriptor->fieldType === 'color' && is_string($value)) {
-            if (!$isRawSubmission && preg_match(self::COLOR_HEX_REGEX, $value) === 1) {
+            if (!$isRawSubmission && preg_match(FormFieldSupport::COLOR_HEX_REGEX, $value) === 1) {
                 return strtolower($value);
             }
 
             return $value;
         }
 
-        if (self::isBooleanDescriptor($descriptor)) {
-            return self::toBool($value) ? '1' : '0';
+        if (FormFieldSupport::isBooleanDescriptor($descriptor)) {
+            return FormFieldSupport::isTruthy($value) ? '1' : '0';
         }
 
         if (is_string($value)) {
@@ -497,7 +480,7 @@ final readonly class FormViewBuilder
     private static function resolveColorViewState(mixed $rawValue, bool $isRawSubmission): array
     {
         if (is_array($rawValue)) {
-            $enabled = array_key_exists('enabled', $rawValue) && self::toBool($rawValue['enabled']);
+            $enabled = array_key_exists('enabled', $rawValue) && FormFieldSupport::isTruthy($rawValue['enabled']);
             if (!$enabled) {
                 return ['value' => '', 'enabled' => false];
             }
@@ -509,42 +492,11 @@ final readonly class FormViewBuilder
             return ['value' => '', 'enabled' => false];
         }
 
-        if (!$isRawSubmission && preg_match(self::COLOR_HEX_REGEX, $rawValue) === 1) {
+        if (!$isRawSubmission && preg_match(FormFieldSupport::COLOR_HEX_REGEX, $rawValue) === 1) {
             return ['value' => strtolower($rawValue), 'enabled' => true];
         }
 
         return ['value' => $rawValue, 'enabled' => true];
-    }
-
-    private static function isBooleanDescriptor(FormFieldDescriptor $descriptor): bool
-    {
-        if ($descriptor->fieldType === 'boolean') {
-            return true;
-        }
-
-        if (in_array($descriptor->fieldType, self::BUILTIN_FIELD_TYPES, true)) {
-            return false;
-        }
-
-        return $descriptor->schemaType === 'boolean'
-            || ($descriptor->schemaType === null && $descriptor->inputType === 'checkbox');
-    }
-
-    private static function toBool(mixed $value): bool
-    {
-        if (is_bool($value)) {
-            return $value;
-        }
-
-        if ($value === 1) {
-            return true;
-        }
-
-        if (is_string($value)) {
-            return in_array(strtolower(trim($value)), ['1', 'true', 'on', 'yes'], true);
-        }
-
-        return false;
     }
 
     /**
@@ -583,7 +535,7 @@ final readonly class FormViewBuilder
         }
 
         if ($labelTemplate !== null && $labelTemplate !== '') {
-            if (preg_match_all(self::LABEL_TEMPLATE_TOKEN_REGEX, $labelTemplate, $matches) > 0) {
+            if (preg_match_all(FormFieldSupport::LABEL_TEMPLATE_TOKEN_REGEX, $labelTemplate, $matches) > 0) {
                 foreach ($matches[1] as $token) {
                     if (isset($eligible[$token])) {
                         return $token;
@@ -668,20 +620,6 @@ final readonly class FormViewBuilder
             );
         } catch (JsonException) {
             return '{}';
-        }
-    }
-
-    /**
-     * @throws FormException
-     */
-    private static function assertValidScope(?string $scope): void
-    {
-        if ($scope !== null && preg_match(FieldWidgetContext::SCOPE_PATTERN, $scope) !== 1) {
-            throw new FormException(sprintf(
-                'Invalid form scope "%s": must match %s.',
-                $scope,
-                FieldWidgetContext::SCOPE_PATTERN,
-            ));
         }
     }
 }
