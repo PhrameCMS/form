@@ -23,6 +23,7 @@ final readonly class SchemaFormMapper
     private const string FLOAT_REGEX = '/\A[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?\z/';
     private const string DATETIME_LOCAL_MINUTE_REGEX = '/\A\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}\z/';
     private const string DATETIME_LOCAL_SECOND_REGEX = '/\A\d{4}-\d{2}-\d{2}[Tt]\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?\z/';
+    private const string RFC3339_DATETIME_REGEX = '/\A(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?(?:[Zz]|[+-](\d{2}):(\d{2}))\z/';
     private const string COLOR_HEX_REGEX = '/\A#[0-9a-fA-F]{6}\z/';
     private const string CONTROL_CHAR_REGEX = '/[\x00-\x1F\x7F]/';
     private const string CONTROL_OR_WHITESPACE_REGEX = '/[\x00-\x1F\x7F\s]/u';
@@ -530,7 +531,7 @@ final readonly class SchemaFormMapper
         array $propertySchema,
         ?FieldStorageDefinition $storage,
     ): array {
-        $isSchemaArrayWrapper = ($propertySchema['type'] ?? null) === 'array'
+        $isSchemaArrayWrapper = self::unwrapNullableSchemaType($propertySchema['type'] ?? null) === 'array'
             && isset($propertySchema['items'])
             && is_array($propertySchema['items']);
 
@@ -565,7 +566,7 @@ final readonly class SchemaFormMapper
      */
     private function inferFieldType(array $itemSchema): string
     {
-        $schemaType = $itemSchema['type'] ?? null;
+        $schemaType = self::unwrapNullableSchemaType($itemSchema['type'] ?? null);
 
         if ($schemaType === 'integer') {
             return 'integer';
@@ -633,6 +634,37 @@ final readonly class SchemaFormMapper
         }
 
         return 'string';
+    }
+
+    /**
+     * Unwrap single-type nullable JSON Schema unions (e.g. `['string', 'null']` or
+     * `['null', 'integer']`) into their sole non-null type string while preserving
+     * genuine multi-type unions (e.g. `['string', 'integer']`) as arrays.
+     */
+    private static function unwrapNullableSchemaType(mixed $rawType): mixed
+    {
+        if (!is_array($rawType)) {
+            return $rawType;
+        }
+
+        $nonNullTypes = [];
+        foreach ($rawType as $candidate) {
+            if (!is_string($candidate)) {
+                return $rawType;
+            }
+
+            if ($candidate === 'null') {
+                continue;
+            }
+
+            $nonNullTypes[$candidate] = true;
+        }
+
+        if (count($nonNullTypes) === 1) {
+            return array_key_first($nonNullTypes);
+        }
+
+        return $rawType;
     }
 
     private function mapInputType(string $fieldType, ?string $schemaType = null): string
@@ -1467,17 +1499,66 @@ final readonly class SchemaFormMapper
             return null;
         }
 
+        if (preg_match(self::CONTROL_CHAR_REGEX, $rawValue) !== 0) {
+            $errors[] = new ValidationError(
+                path: $path,
+                message: sprintf('Field "%s" must not contain control characters.', $descriptor->name),
+                keyword: 'format',
+            );
+
+            return null;
+        }
+
         $trimmed = trim($rawValue);
 
         if (preg_match(self::DATETIME_LOCAL_MINUTE_REGEX, $trimmed) === 1) {
-            return str_replace('t', 'T', $trimmed) . ':00Z';
+            $normalized = str_replace('t', 'T', $trimmed) . ':00Z';
+        } elseif (preg_match(self::DATETIME_LOCAL_SECOND_REGEX, $trimmed) === 1) {
+            $normalized = str_replace('t', 'T', $trimmed) . 'Z';
+        } else {
+            $normalized = $trimmed;
         }
 
-        if (preg_match(self::DATETIME_LOCAL_SECOND_REGEX, $trimmed) === 1) {
-            return str_replace('t', 'T', $trimmed) . 'Z';
+        if (!self::isValidRfc3339DateTime($normalized)) {
+            $errors[] = new ValidationError(
+                path: $path,
+                message: sprintf('Field "%s" must be a valid ISO-8601 / RFC 3339 datetime.', $descriptor->name),
+                keyword: 'format',
+            );
+
+            return null;
         }
 
-        return $trimmed;
+        return $normalized;
+    }
+
+    private static function isValidRfc3339DateTime(string $value): bool
+    {
+        if (preg_match(self::RFC3339_DATETIME_REGEX, $value, $matches) !== 1) {
+            return false;
+        }
+
+        $year = (int) $matches[1];
+        $month = (int) $matches[2];
+        $day = (int) $matches[3];
+        $hour = (int) $matches[4];
+        $minute = (int) $matches[5];
+        $second = (int) $matches[6];
+
+        if (!checkdate($month, $day, $year) || $hour > 23 || $minute > 59 || $second > 59) {
+            return false;
+        }
+
+        if (isset($matches[7], $matches[8])) {
+            $offsetHour = (int) $matches[7];
+            $offsetMinute = (int) $matches[8];
+
+            if ($offsetHour > 23 || $offsetMinute > 59) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

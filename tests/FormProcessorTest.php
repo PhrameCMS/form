@@ -214,5 +214,14 @@ final class FormProcessorTest extends TestCase
         );
         self::assertTrue($updated->valid);
         self::assertSame(['name' => 'Ada', 'nickname' => null], $updated->data);
+
+        // Full update accepts non-empty nullable scalar string (not misclassified as JSON)
+        $withNickname = $processor->process(
+            definition: $definition,
+            rawBody: ['profile' => ['name' => 'Ada', 'nickname' => 'Countess']],
+            fullUpdate: true,
+        );
+        self::assertTrue($withNickname->valid);
+        self::assertSame(['name' => 'Ada', 'nickname' => 'Countess'], $withNickname->data);
     }
 }
