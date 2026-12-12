@@ -11,6 +11,7 @@ use PhrameCms\Form\Contract\FieldFormWidgetInterface;
 use PhrameCms\Form\Contract\RepeaterItemFieldFormWidgetInterface;
 use PhrameCms\Form\Exception\FormException;
 use PhrameCms\Form\Internal\FormFieldSupport;
+use SensitiveParameter;
 
 /**
  * Pure helper for formatting interactive web form view-models and mapping
@@ -99,6 +100,7 @@ final readonly class FormViewBuilder
      */
     public function buildFieldViews(
         array $descriptors,
+        #[SensitiveParameter]
         array $values = [],
         array $fieldErrors = [],
         bool $isRawSubmission = false,

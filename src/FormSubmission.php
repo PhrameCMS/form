@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace PhrameCms\Form;
 
+use SensitiveParameter;
+
 final readonly class FormSubmission
 {
     /**
@@ -13,6 +15,7 @@ final readonly class FormSubmission
      */
     public function __construct(
         public bool $valid,
+        #[SensitiveParameter]
         public array $data,
         public array $fieldErrors,
         public array $formErrors,

@@ -17,6 +17,7 @@ use PhrameCms\Entity\Schema\FieldStorageDefinition;
 use PhrameCms\Form\Contract\FieldFormWidgetInterface;
 use PhrameCms\Form\Exception\FormException;
 use PhrameCms\Form\Internal\FormFieldSupport;
+use SensitiveParameter;
 
 final readonly class SchemaFormMapper
 {
@@ -169,6 +170,7 @@ final readonly class SchemaFormMapper
      */
     public function coerceSubmission(
         array $descriptors,
+        #[SensitiveParameter]
         array $submitted,
         bool $includeNullForEmptyOptional = false,
         bool $rejectEmptyRequired = false,
@@ -200,6 +202,7 @@ final readonly class SchemaFormMapper
      */
     public function coerceFullUpdateSubmission(
         array $descriptors,
+        #[SensitiveParameter]
         array $submitted,
         ?string $scope = null,
     ): array {
@@ -253,6 +256,7 @@ final readonly class SchemaFormMapper
      */
     private function doCoerceSubmission(
         array $descriptors,
+        #[SensitiveParameter]
         array $submitted,
         bool $includeNullForEmptyOptional,
         bool $rejectEmptyRequired,
