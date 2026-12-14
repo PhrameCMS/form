@@ -105,7 +105,7 @@ final class EntityReferenceOptionResolverTest extends TestCase
                 return new OperationResult(data: [
                     'total' => 3,
                     'items' => [
-                        ['id' => 'ent_b', 'displayLabel' => 'Alpha'],
+                        ['id' => 'ent_b', 'display_label' => 'Alpha'],
                         ['id' => 'ent_a', 'fields' => ['title' => 'Alpha']],
                         ['id' => 'ent_c', 'fields' => ['name' => 'Zeta']],
                     ],
@@ -288,7 +288,7 @@ final class EntityReferenceOptionResolverTest extends TestCase
                         'items' => [
                             'not-an-array',
                             ['id' => '   ', 'fields' => ['title' => 'Blank']],
-                            ['id' => ' m1 ', 'displayLabel' => '   ', 'fields' => ['title' => '   ', 'label' => 'Über']],
+                            ['id' => ' m1 ', 'display_label' => '   ', 'fields' => ['title' => '   ', 'label' => 'Über']],
                             ['id' => 'm1', 'fields' => ['title' => 'Duplicate ID']],
                         ],
                     ]),
@@ -450,6 +450,119 @@ final class EntityReferenceOptionResolverTest extends TestCase
         self::assertSame(1, $recordedListInputs[2]['limit']); // exact_b probed with limit=1 when remaining === 0
         self::assertSame(1, $recordedListInputs[4]['limit']); // multi_b gets remaining=1 after multi_a took 1
         self::assertSame(['entity_type' => 'sorted_type'], $recordedSchemaInputs[0]);
+    }
+
+    public function testCustomDisplayLabelTakesPrecedenceOverFieldFallbacksAndIgnoresLegacyCamelCaseKey(): void
+    {
+        $listOp = new class implements OperationInterface {
+            public function metadata(): OperationMetadata
+            {
+                return new OperationMetadata(
+                    name: 'entity.list',
+                    description: 'List entities',
+                    inputSchema: ['type' => 'object'],
+                    outputSchema: ['type' => 'object'],
+                    mutatesState: false,
+                    supportsDryRun: false,
+                );
+            }
+
+            public function execute(array $input, ExecutionContext $context): OperationResult
+            {
+                return new OperationResult(data: [
+                    'total' => 5,
+                    'items' => [
+                        [
+                            'id' => 'prod_1',
+                            'display_label' => 'SKU-042 — Widget Pro',
+                            'fields' => [
+                                'title' => 'Widget Pro',
+                                'name' => 'widget_pro',
+                                'label' => 'Widget Label',
+                                'slug' => 'widget-pro',
+                            ],
+                        ],
+                        [
+                            'id' => 'prod_2',
+                            'display_label' => 123,
+                            'fields' => [
+                                'title' => 'Non-String Display Label Fallback',
+                            ],
+                        ],
+                        [
+                            'id' => 'prod_3',
+                            'display_label' => " \t\n ",
+                            'fields' => [
+                                'name' => 'Whitespace Display Label Fallback',
+                            ],
+                        ],
+                        [
+                            'id' => 'prod_4',
+                            'displayLabel' => 'Legacy CamelCase Label',
+                            'fields' => [
+                                'title' => 'Legacy Key Ignored Fallback',
+                            ],
+                        ],
+                        [
+                            'id' => 'prod_5',
+                            'fields' => [
+                                'slug' => 'missing-display-label-key',
+                            ],
+                        ],
+                    ],
+                ]);
+            }
+        };
+
+        $bus = self::makeBus([$listOp]);
+        $resolver = new EntityReferenceOptionResolver($bus);
+        $actor = new class implements ActorInterface {
+            public function id(): string
+            {
+                return 'u1';
+            }
+
+            public function type(): ActorType
+            {
+                return ActorType::Human;
+            }
+
+            public function scopes(): array
+            {
+                return ['*'];
+            }
+
+            public function onBehalfOf(): ?string
+            {
+                return null;
+            }
+
+            public function sessionId(): ?string
+            {
+                return null;
+            }
+        };
+        $context = new ExecutionContext(actor: $actor, correlationId: 'corr-display-label');
+
+        $resolved = $resolver->resolveForDescriptors([
+            new FormFieldDescriptor(
+                'product',
+                'Product',
+                'entity_reference',
+                'text',
+                targetEntityType: 'commerce',
+                targetBundles: ['product'],
+            ),
+        ], $context);
+
+        self::assertSame(EntityReferenceOptions::MODE_SELECT, $resolved['product']->mode);
+        self::assertSame([
+            ['value' => 'prod_4', 'label' => 'Legacy Key Ignored Fallback'],
+            ['value' => 'prod_5', 'label' => 'missing-display-label-key'],
+            ['value' => 'prod_2', 'label' => 'Non-String Display Label Fallback'],
+            ['value' => 'prod_1', 'label' => 'SKU-042 — Widget Pro'],
+            ['value' => 'prod_3', 'label' => 'Whitespace Display Label Fallback'],
+        ], $resolved['product']->options);
     }
 
     /**
