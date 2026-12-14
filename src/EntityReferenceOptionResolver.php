@@ -250,7 +250,7 @@ final readonly class EntityReferenceOptionResolver
      */
     private static function resolveDisplayLabel(array $rawEntity, array $fields, string $fallback): string
     {
-        $displayLabel = $rawEntity['displayLabel'] ?? null;
+        $displayLabel = $rawEntity['display_label'] ?? null;
         if (is_string($displayLabel) && trim($displayLabel) !== '') {
             return $displayLabel;
         }
